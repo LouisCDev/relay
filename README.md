@@ -2,7 +2,9 @@
 
 A small event delivery pipeline on AWS that shows what happens when the receiving system fails.
 
-**Live demo:** https://louisl.dev/relay-demo
+**Live demo:** https://louisl.dev/relay-demo &middot; **Case study:** https://louisl.dev/relay
+
+![Relay demo](docs/demo.png)
 
 ## Problem
 
