@@ -1,0 +1,4 @@
+site_bucket      = "your-site-bucket"
+site_origin      = "https://example.com"
+alarm_topic_name = "your-sns-topic"
+deploy_subject   = "repo:OWNER/relay:ref:refs/heads/main"

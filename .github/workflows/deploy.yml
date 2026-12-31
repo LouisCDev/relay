@@ -1,0 +1,47 @@
+name: Deploy
+
+# Releases code and the demo page. Infrastructure changes are applied with Terraform.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    if: github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+      - name: Release both functions
+        run: |
+          (cd src && zip -qr ../code.zip .)
+          for fn in relay-api relay-worker; do
+            aws lambda update-function-code --function-name "$fn" --zip-file fileb://code.zip >/dev/null
+            aws lambda wait function-updated --function-name "$fn"
+          done
+      - name: Publish the demo page
+        env:
+          BUCKET: ${{ vars.BUCKET }}
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          sed "s#__API_URL__#${API_URL}#" web/relay-demo.html > relay-demo.html
+          aws s3 cp relay-demo.html "s3://$BUCKET/relay-demo.html" \
+            --content-type text/html --cache-control max-age=300
