@@ -6,6 +6,10 @@ A small event delivery pipeline on AWS that shows what happens when the receivin
 
 ![Relay demo](docs/demo.png)
 
+## Architecture
+
+![relay architecture on AWS](docs/architecture.png)
+
 ## Problem
 
 Calling another system directly from an API request loses the event if that system is down, and a
