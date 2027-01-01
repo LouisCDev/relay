@@ -72,3 +72,22 @@ test('redelivering a finished event changes nothing', async () => {
 });
 
 test('backoff doubles', () => assert.deepEqual([1, 2, 3].map(backoffSeconds), [5, 10, 20]));
+
+test('an event whose enqueue failed is sent again when the client retries', async () => {
+  const deps = fakes();
+  const working = deps.queue.send;
+  deps.queue.send = async () => { throw new Error('queue unavailable'); };
+  await assert.rejects(accept({ scenario: 'success', key }, deps));
+  deps.queue.send = working;
+  const later = { ...deps, now: () => new Date('2026-01-01T00:01:00Z') };
+  const retry = await accept({ scenario: 'success', key }, later);
+  assert.equal(retry.body.duplicate, true);
+  assert.deepEqual(deps.sent, [key]);
+});
+
+test('a quick repeat of a freshly queued event does not send it twice', async () => {
+  const deps = fakes();
+  await accept({ scenario: 'success', key }, deps);
+  await accept({ scenario: 'success', key }, deps);
+  assert.deepEqual(deps.sent, [key]);
+});

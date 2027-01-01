@@ -6,6 +6,7 @@ export const SCENARIOS = {
 };
 export const MAX_ATTEMPTS = 4; // must match the queue's maxReceiveCount
 export const DAILY_LIMIT = 500;
+export const RESEND_AFTER_MS = 30_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,7 +28,14 @@ export const backoffSeconds = (attempt) => 5 * 2 ** (attempt - 1);
 
 export async function accept({ scenario, key }, { store, queue, now }) {
   const existing = await store.get(key);
-  if (existing) return { status: 200, body: { duplicate: true, event: existing } };
+  if (existing) {
+    // The record is written before the message is sent, so a failed send leaves it queued with nothing
+    // to deliver it. A client retry repairs that. The delay avoids resending work that is merely new.
+    const stranded = existing.status === 'queued' && existing.attempts === 0
+      && now() - new Date(existing.history[0].at) > RESEND_AFTER_MS;
+    if (stranded) await queue.send(key);
+    return { status: 200, body: { duplicate: true, event: existing } };
+  }
   const day = now().toISOString().slice(0, 10);
   if (!(await store.takeQuota(day, DAILY_LIMIT))) {
     return { status: 429, body: { error: 'Daily demo limit reached. Try again tomorrow.' } };

@@ -36,6 +36,9 @@ sequenceDiagram
 - **Visibility timeout as backoff:** no scheduler or extra state machine is needed.
 - **Idempotency at both ends:** a conditional write stops duplicate requests, and the worker skips
   events already delivered, because SQS delivers at least once.
+- **Repairing a lost send:** the record is written before the message is queued. If queuing fails, a
+  retry with the same key, at least 30 seconds later, sends it. There is no background sweeper, so an
+  event nobody retries stays queued until it expires after 24 hours.
 - **Function URL instead of API Gateway:** no charge beyond Lambda. The trade-off is no throttling.
 - **Provisioned DynamoDB** because the always-free allowance does not cover on-demand.
 
