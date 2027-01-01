@@ -35,7 +35,7 @@ resource "aws_sqs_queue" "dead" {
 resource "aws_sqs_queue" "work" {
   name                       = "${var.name}-events"
   visibility_timeout_seconds = 60
-  message_retention_seconds  = 3600
+  message_retention_seconds  = 14400
   sqs_managed_sse_enabled    = true
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.dead.arn
@@ -138,6 +138,21 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
   period              = 300
   evaluation_periods  = 1
   threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [data.aws_sns_topic.alarms.arn]
+}
+
+# A backlog means the worker is stuck or throttled. Retries alone take under a minute.
+resource "aws_cloudwatch_metric_alarm" "queue_age" {
+  alarm_name          = "${var.name}-queue-age"
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateAgeOfOldestMessage"
+  dimensions          = { QueueName = aws_sqs_queue.work.name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 2
+  threshold           = 600
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = [data.aws_sns_topic.alarms.arn]

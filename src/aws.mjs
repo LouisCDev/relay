@@ -37,15 +37,15 @@ export const store = {
     ConditionExpression: 'attribute_not_exists(used) OR used < :limit',
     ExpressionAttributeValues: { ':one': 1, ':limit': limit, ':ttl': expiresAt(48) },
   })),
-  async update(id, { status, attempts, entry }) {
-    await db.send(new UpdateCommand({
+  // Conditional, so a redelivery handled twice at once cannot record an attempt twice or undo a delivery.
+  update: (id, { status, attempts, entry }) => conditional(new UpdateCommand({
       TableName: TABLE_NAME,
       Key: { pk: `event#${id}` },
       UpdateExpression: 'SET #s = :s, attempts = :a, history = list_append(history, :e)',
+      ConditionExpression: 'attempts < :a AND #s <> :done',
       ExpressionAttributeNames: { '#s': 'status' },
-      ExpressionAttributeValues: { ':s': status, ':a': attempts, ':e': [entry] },
-    }));
-  },
+      ExpressionAttributeValues: { ':s': status, ':a': attempts, ':e': [entry], ':done': 'delivered' },
+  })),
 };
 
 export const queue = {

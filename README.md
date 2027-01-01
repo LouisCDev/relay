@@ -58,6 +58,36 @@ No dependencies and no AWS account needed: the delivery rules take their storage
 3. Set the repository variables `AWS_ROLE_ARN`, `API_URL` and `BUCKET`.
 4. Push to `main`. The workflow tests, releases both functions and publishes the demo page.
 
+## Delivery guarantees
+
+SQS delivers at least once, so the same message can arrive twice. Relay handles that rather than
+assuming it away:
+
+- The client sends an idempotency key, and a conditional write creates each event once.
+- The worker ignores a redelivery of a finished event, and records each attempt with a conditional
+  write, so two consumers cannot log the same attempt twice.
+- The destination here is simulated. A real destination would also need to accept the event ID as its
+  own idempotency key, because a crash after the call and before the write would repeat the call.
+
+## Security
+
+- The API is public and has no authentication. Input is limited to a fixed list of scenarios and a
+  UUID, bodies over 200 characters are rejected, and a daily quota caps usage. One visitor can use up
+  that quota for the day.
+- Each function has its own IAM role limited to its table, queue and log group.
+- GitHub Actions deploys through OIDC, restricted to this repository, and stores no AWS keys.
+
+## Monitoring and troubleshooting
+
+CloudWatch alarms email on unexpected function errors and when the oldest queued message is more than
+ten minutes old. Simulated delivery failures are handled and do not alarm.
+
+| Symptom | Check |
+| --- | --- |
+| Event stays `queued` | The worker's log group, and that the event source mapping is enabled |
+| API returns 429 | The daily quota is used up; it resets at 00:00 UTC |
+| Queue-age alarm | Worker errors or throttling in CloudWatch |
+
 ## Cost
 
 Designed to stay inside the AWS always-free allowances: Lambda, SQS (1 million requests a month) and

@@ -19,8 +19,10 @@ function fakes({ quota = true } = {}) {
       takeQuota: async (_day, limit) => (assert.equal(limit, DAILY_LIMIT), quota),
       update: async (id, { status, attempts, entry }) => {
         const e = events.get(id);
+        if (e.status === 'delivered' || e.attempts >= attempts) return false; // mirrors the DynamoDB condition
         Object.assign(e, { status, attempts });
         e.history.push(entry);
+        return true;
       },
     },
   };
@@ -68,6 +70,16 @@ test('redelivering a finished event changes nothing', async () => {
   await accept({ scenario: 'success', key }, deps);
   await deliver(key, 1, deps);
   await deliver(key, 2, deps);
+  assert.equal(deps.events.get(key).history.length, 2);
+});
+
+test('two consumers handling the same delivery record it once', async () => {
+  const deps = fakes();
+  await accept({ scenario: 'flaky', key }, deps);
+  const stale = structuredClone(deps.events.get(key));
+  deps.store.get = async () => structuredClone(stale); // both read before either writes
+  await deliver(key, 1, deps);
+  await deliver(key, 1, deps);
   assert.equal(deps.events.get(key).history.length, 2);
 });
 
