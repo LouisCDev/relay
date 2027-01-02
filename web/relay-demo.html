@@ -22,6 +22,17 @@
   .badge { display: inline-block; border-radius: 3px; padding: 1px 10px; color: #fff; background: #8a887c; }
   .delivered { background: #2e9b3a; } .dead-lettered { background: #c62828; } .retrying { background: #a86200; }
   ol { padding-left: 20px; margin-top: 8px; font-family: 'Courier New', monospace; }
+  .legal { margin-top: 14px; font-size: 12px; }
+  /* motion: press, new events slide in from the top, new steps and status changes ease in */
+  button { transition: transform .14s cubic-bezier(.2,.7,.2,1), box-shadow .14s; }
+  button:hover:not(:disabled) { box-shadow: inset 0 0 0 2px #f8b33c; }
+  button:active:not(:disabled) { transform: scale(.95); transition-duration: .06s; }
+  .card.new { animation: drop .3s cubic-bezier(.2,.7,.2,1); }
+  li.new { animation: step .3s cubic-bezier(.2,.7,.2,1); }
+  .badge { transition: background-color .4s; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-10px); } }
+  @keyframes step { from { opacity: 0; transform: translateX(-8px); } }
+  @media (prefers-reduced-motion: reduce) { button, .badge { transition: none; } button:active:not(:disabled) { transform: none; } .card.new, li.new { animation: none; } }
 </style>
 </head>
 <body>
@@ -38,6 +49,7 @@
   <p class="muted card" id="note" role="status">Pick a destination. Retries wait 5, 10 and 20 seconds, so a dead destination takes about 40 seconds.</p>
   <div id="events" aria-live="polite"></div>
   <p class="muted card">Lambda, SQS and DynamoDB, built with Terraform. <a href="https://github.com/LouisCDev/relay">Source</a>. Demo records are deleted after a day.</p>
+  <p class="legal">Pressing a button sends only a random event ID and the scenario you picked. <a href="/privacy">Privacy</a> &middot; <a href="/terms">Terms</a> &middot; <a href="/cookies">Cookies</a></p>
 </main>
 <script>
   const API = '__API_URL__';
@@ -55,13 +67,14 @@
 
   function show(event) {
     let box = document.getElementById('e-' + event.id);
+    const seen = box ? box.querySelectorAll('li').length : 0;
     if (!box) {
-      box = el('section', undefined, 'card');
+      box = el('section', undefined, 'card new');
       box.id = 'e-' + event.id;
       list.prepend(box);
     }
     const log = el('ol');
-    for (const h of event.history) log.append(el('li', new Date(h.at).toLocaleTimeString() + '  ' + h.what));
+    event.history.forEach((h, i) => log.append(el('li', new Date(h.at).toLocaleTimeString() + '  ' + h.what, i >= seen && seen ? 'new' : '')));
     box.replaceChildren(el('h2', event.scenario + ' · ' + event.id.slice(0, 8)), el('span', event.status, 'badge ' + event.status), log);
   }
 
