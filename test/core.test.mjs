@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accept, backoffSeconds, DAILY_LIMIT, deliver, MAX_ATTEMPTS, parseRequest } from '../src/core.mjs';
+import { accept, backoffSeconds, DAILY_LIMIT, deliver, MAX_ATTEMPTS, parseRequest, VISITOR_HOURLY_LIMIT } from '../src/core.mjs';
+import { createLimiter, visitorId } from '../src/limit.mjs';
 
 const key = '3f2b8c1e-9d4a-4e6b-8a1c-0123456789ab';
 const now = () => new Date('2026-01-01T00:00:00Z');
@@ -8,6 +9,7 @@ const now = () => new Date('2026-01-01T00:00:00Z');
 function fakes({ quota = true } = {}) {
   const events = new Map();
   const sent = [];
+  const counters = new Map();
   return {
     events,
     sent,
@@ -16,7 +18,13 @@ function fakes({ quota = true } = {}) {
     store: {
       get: async (id) => events.get(id),
       create: async (e) => (events.has(e.id) ? false : Boolean(events.set(e.id, structuredClone(e)))),
-      takeQuota: async (_day, limit) => (assert.equal(limit, DAILY_LIMIT), quota),
+      takeQuota: async (k, limit) => {
+        if (k.startsWith('quota#')) return assert.equal(limit, DAILY_LIMIT), quota;
+        const used = (counters.get(k) ?? 0) + 1; // mirrors the conditional ADD
+        if (used > limit) return false;
+        counters.set(k, used);
+        return true;
+      },
       update: async (id, { status, attempts, entry }) => {
         const e = events.get(id);
         if (e.status === 'delivered' || e.attempts >= attempts) return false; // mirrors the DynamoDB condition
@@ -102,4 +110,26 @@ test('a quick repeat of a freshly queued event does not send it twice', async ()
   await accept({ scenario: 'success', key }, deps);
   await accept({ scenario: 'success', key }, deps);
   assert.deepEqual(deps.sent, [key]);
+});
+
+test('one visitor can add only so many new events an hour', async () => {
+  const deps = { ...fakes(), visitor: 'abc123' };
+  const keyN = (n) => `3f2b8c1e-9d4a-4e6b-8a1c-${String(n).padStart(12, '0')}`;
+  for (let i = 0; i < VISITOR_HOURLY_LIMIT; i += 1) assert.equal((await accept({ scenario: 'success', key: keyN(i) }, deps)).status, 202);
+  assert.equal((await accept({ scenario: 'success', key: keyN(999) }, deps)).status, 429);
+  // a duplicate of an accepted event is still answered, and someone else is unaffected
+  assert.equal((await accept({ scenario: 'success', key: keyN(0) }, deps)).body.duplicate, true);
+  assert.equal((await accept({ scenario: 'success', key: keyN(1000) }, { ...deps, visitor: 'other' })).status, 202);
+});
+
+test('the in-memory limiter counts per visitor per window, and never stores the raw IP', () => {
+  let t = 0;
+  const allow = createLimiter({ limit: 3, windowMs: 1000, now: () => t, maxKeys: 2 });
+  assert.deepEqual([1, 2, 3, 4].map(() => allow('a')), [true, true, true, false]);
+  assert.equal(allow('b'), true);
+  t = 1000;
+  assert.equal(allow('a'), true); // a new window
+  assert.equal(allow('c'), true); // over maxKeys: expired entries are dropped, not kept forever
+  assert.match(visitorId('203.0.113.9'), /^[0-9a-f]{16}$/);
+  assert.notEqual(visitorId('203.0.113.9'), visitorId('203.0.113.10'));
 });

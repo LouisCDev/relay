@@ -6,6 +6,7 @@ export const SCENARIOS = {
 };
 export const MAX_ATTEMPTS = 4; // must match the queue's maxReceiveCount
 export const DAILY_LIMIT = 500;
+export const VISITOR_HOURLY_LIMIT = 20; // new events per visitor per hour, so one person can't use up the day
 export const RESEND_AFTER_MS = 30_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +27,7 @@ export function parseRequest(body) {
 /** Exponential backoff in seconds: 5, 10, 20. */
 export const backoffSeconds = (attempt) => 5 * 2 ** (attempt - 1);
 
-export async function accept({ scenario, key }, { store, queue, now }) {
+export async function accept({ scenario, key }, { store, queue, now, visitor }) {
   const existing = await store.get(key);
   if (existing) {
     // The record is written before the message is sent, so a failed send leaves it queued with nothing
@@ -36,8 +37,14 @@ export async function accept({ scenario, key }, { store, queue, now }) {
     if (stranded) await queue.send(key);
     return { status: 200, body: { duplicate: true, event: existing } };
   }
+  if (visitor) {
+    const hour = Math.floor(now().getTime() / 3_600_000);
+    if (!(await store.takeQuota(`ip#${visitor}#${hour}`, VISITOR_HOURLY_LIMIT, 2))) {
+      return { status: 429, body: { error: 'That\u2019s a lot of events for one hour. Try again later.' } };
+    }
+  }
   const day = now().toISOString().slice(0, 10);
-  if (!(await store.takeQuota(day, DAILY_LIMIT))) {
+  if (!(await store.takeQuota(`quota#${day}`, DAILY_LIMIT, 48))) {
     return { status: 429, body: { error: 'Daily demo limit reached. Try again tomorrow.' } };
   }
   const event = { id: key, scenario, status: 'queued', attempts: 0, history: [{ at: now().toISOString(), what: 'queued' }] };

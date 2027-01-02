@@ -30,12 +30,13 @@ export const store = {
     Item: { pk: `event#${event.id}`, ...event, expiresAt: expiresAt(24) },
     ConditionExpression: 'attribute_not_exists(pk)',
   })),
-  takeQuota: (day, limit) => conditional(new UpdateCommand({
+  // One counter item per key (the day, or a hashed visitor and hour), removed by TTL after `hours`
+  takeQuota: (key, limit, hours) => conditional(new UpdateCommand({
     TableName: TABLE_NAME,
-    Key: { pk: `quota#${day}` },
+    Key: { pk: key },
     UpdateExpression: 'ADD used :one SET expiresAt = :ttl',
     ConditionExpression: 'attribute_not_exists(used) OR used < :limit',
-    ExpressionAttributeValues: { ':one': 1, ':limit': limit, ':ttl': expiresAt(48) },
+    ExpressionAttributeValues: { ':one': 1, ':limit': limit, ':ttl': expiresAt(hours) },
   })),
   // Conditional, so a redelivery handled twice at once cannot record an attempt twice or undo a delivery.
   update: (id, { status, attempts, entry }) => conditional(new UpdateCommand({
